@@ -1,0 +1,33 @@
+digraph asset_intake {
+    rankdir=LR;
+    graph [fontname="Helvetica", fontsize=12, nodesep=0.5, ranksep=0.6];
+    node  [fontname="Helvetica", fontsize=11, shape=box, color=black, fontcolor=black];
+    edge  [fontname="Helvetica", fontsize=9, color=black, fontcolor=black];
+
+    it        [label="IT staff\n(upload CSV)", shape=plaintext];
+    incoming  [label="S3 bucket\nincoming/"];
+    validator [label="Lambda\nvalidator"];
+    rejected  [label="S3 bucket\nrejected/\n(row + reason)"];
+    queue     [label="SQS queue\nasset-intake"];
+    dlq       [label="SQS DLQ\nasset-intake-dlq"];
+    registrar [label="Lambda\nregistrar"];
+    table     [label="DynamoDB table\nkey: serial_number", shape=cylinder];
+    api       [label="API Gateway\nGET /assets\nGET /assets/{serial}"];
+    reader    [label="Lambda\nreader"];
+    user      [label="Caller\n(IAM signed request)", shape=plaintext];
+
+    it -> incoming [label="upload"];
+    incoming -> validator [label="object created\n(incoming/ only)"];
+    validator -> rejected [label="invalid rows"];
+    validator -> queue [label="valid rows\n(batches of 10)"];
+    queue -> registrar [label="trigger"];
+    registrar -> table [label="put if new\n(duplicates ignored)"];
+    queue -> dlq [label="after 3\nfailed tries", style=dashed];
+
+    user -> api;
+    api -> reader;
+    reader -> table [label="read"];
+
+    { rank=same; rejected; queue; }
+    { rank=same; dlq; registrar; }
+}
